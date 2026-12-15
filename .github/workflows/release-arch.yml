@@ -1,0 +1,63 @@
+name: Release (Arch Linux)
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install Pacman package builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential ruby ruby-dev
+          sudo gem install --no-document fpm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run dist:pacman
+      - name: Upload Pacman package
+        uses: actions/upload-artifact@v4
+        with:
+          name: copilot-arch-linux
+          path: release/*.pacman
+          if-no-files-found: error
+      - name: Attach package to release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          package=$(ls release/*.pacman | head -1)
+          sha=$(sha256sum "$package" | awk '{print $1}')
+          name=$(basename "$package")
+          ver="${GITHUB_REF_NAME#v}"
+          notes="Copilot для Arch Linux.
+
+          **Установка:**
+          \`sudo pacman -U ${name}\`
+
+          При удалении:
+          \`sudo pacman -R copilot\`
+
+          Локальное распознавание речи и ответы на вашей модели (BYOK).
+
+          **SHA-256** \`${name}\`:
+          \`${sha}\`"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --title "Copilot ${GITHUB_REF_NAME}" --notes "$notes"
+            gh release upload "$GITHUB_REF_NAME" "$package" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" --title "Copilot ${GITHUB_REF_NAME}" --notes "$notes" "$package"
+          fi

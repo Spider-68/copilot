@@ -53,7 +53,10 @@
 npm install
 npm test
 npm run dev       # разработка
-npm run dist      # установщик в release/
+npm run dist      # AppImage для Arch Linux в release/
+npm run dist:pacman # нативный пакет Arch Linux (.pacman)
+npm run dist:dir  # распакованная Linux-сборка в release/linux-unpacked/
+npm run dist:win  # установщик Windows (.exe)
 ```
 Архитектура и решения — в `docs/pipeline/`.
 
