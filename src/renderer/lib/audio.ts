@@ -1,5 +1,6 @@
 import type { Source } from '@shared/types'
-import { km } from './api'
+import { api, km } from './api'
+import { findLoopbackDevices } from './audio-devices'
 
 const RATE = 16000
 const FRAME = 320 // 20 ms
@@ -139,6 +140,7 @@ interface Channel {
 export interface CaptureOptions {
   sessionId: string
   micDeviceId: string | null
+  systemDeviceId: string | null
   captureMic: boolean
   captureSystem: boolean
 }
@@ -183,7 +185,7 @@ export class CaptureController {
     const o = this.opts
     if (!o) return
     try {
-      const stream = source === 'user' ? await openMic(o.micDeviceId) : await openLoopback()
+      const stream = source === 'user' ? await openMic(o.micDeviceId) : await openLoopback(o.systemDeviceId)
       const ctx = new AudioContext({ sampleRate: RATE, latencyHint: 'interactive' })
       if (!workletUrl) workletUrl = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }))
       await ctx.audioWorklet.addModule(workletUrl)
@@ -250,7 +252,10 @@ export class CaptureController {
     // The loopback capture binds to the current output device; reopen when the output device changes.
     if (this.channels.remote) {
       const sig = outputSignature(devices)
-      if (this.outputSig !== null && sig !== this.outputSig) await this.reopen('remote', 'смена устройства вывода')
+      const selectedGone =
+        !!this.opts.systemDeviceId && !devices.some((d) => d.kind === 'audioinput' && d.deviceId === this.opts?.systemDeviceId)
+      const outputChanged = this.outputSig !== null && sig !== this.outputSig
+      if (selectedGone || outputChanged) await this.reopen('remote', selectedGone ? 'системный источник отключён' : 'смена устройства вывода')
       this.outputSig = sig
     }
   }
@@ -279,7 +284,35 @@ async function openMic(deviceId: string | null): Promise<MediaStream> {
   })
 }
 
-async function openLoopback(): Promise<MediaStream> {
+async function openLoopback(deviceId: string | null): Promise<MediaStream> {
+  if (/\bLinux\b/i.test(navigator.userAgent)) {
+    let devices = await navigator.mediaDevices.enumerateDevices()
+    const selected = devices.find((d) => d.kind === 'audioinput' && d.deviceId === deviceId)
+    if (selected && !findLoopbackDevices([selected]).length) {
+      return navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: selected.deviceId } } })
+    }
+
+    const sourceName = await api.audio.ensureLoopback()
+    const deadline = Date.now() + 2000
+    let loopbacks: ReturnType<typeof findLoopbackDevices> = []
+    do {
+      devices = await navigator.mediaDevices.enumerateDevices()
+      loopbacks = findLoopbackDevices(devices)
+      if (loopbacks.some((d) => d.label.toLowerCase().includes(sourceName.toLowerCase()))) break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    } while (Date.now() < deadline)
+
+    const chosen =
+      loopbacks.find((d) => d.deviceId === deviceId) ??
+      loopbacks.find((d) => d.label.toLowerCase().includes(sourceName.toLowerCase())) ??
+      loopbacks[0]
+    if (chosen) return navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: chosen.deviceId } } })
+    if (!loopbacks.length) {
+      throw new Error(`pactl создал ${sourceName}, но Electron не перечислил аудиовход Monitor/Loopback.`)
+    }
+    throw new Error(`Не удалось открыть системный Monitor/Loopback: ${loopbacks.map((d) => d.label).join(', ')}`)
+  }
+
   const s = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true })
   for (const v of s.getVideoTracks()) {
     v.stop()
@@ -291,7 +324,7 @@ async function openLoopback(): Promise<MediaStream> {
 
 /** «Слышит ли меня / собеседника?»: short level probe without ASR. */
 export async function probeLevel(source: Source, deviceId: string | null, ms = 4000, onLevel?: (v: number) => void): Promise<number> {
-  const stream = source === 'user' ? await openMic(deviceId) : await openLoopback()
+  const stream = source === 'user' ? await openMic(deviceId) : await openLoopback(deviceId)
   const ctx = new AudioContext()
   const an = ctx.createAnalyser()
   an.fftSize = 1024

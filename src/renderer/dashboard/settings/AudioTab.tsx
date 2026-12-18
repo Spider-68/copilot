@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { AsrStatus, Lang, Source } from '@shared/types'
 import { api } from '../../lib/api'
 import { probeLevel } from '../../lib/audio'
+import { findLoopbackDevices } from '../../lib/audio-devices'
 import type { Ctx } from '../App'
 import { ErrorText, Meter, Toggle } from '../ui'
 
@@ -106,7 +107,8 @@ function Probe({ source, deviceId }: { source: Source; deviceId: string | null }
               : 'Тишина. Включите звук в звонке/видео во время проверки.'
       )
     } catch (e) {
-      setVerdict(`Ошибка: ${(e as Error).message}`)
+      const error = e instanceof Error ? e : new Error(String(e))
+      setVerdict(`Ошибка: ${error.name}: ${error.message}`)
     } finally {
       setLevel(0)
       setBusy(false)
@@ -128,13 +130,14 @@ function Probe({ source, deviceId }: { source: Source; deviceId: string | null }
 }
 
 export function DeviceSettings({ ctx }: { ctx: Ctx }) {
-  const [mics, setMics] = useState<MediaDeviceInfo[]>([])
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
+  const [loopbackError, setLoopbackError] = useState<string | null>(null)
   useEffect(() => {
     const load = () =>
       navigator.mediaDevices
         .enumerateDevices()
-        .then((d) => setMics(d.filter((x) => x.kind === 'audioinput')))
-        .catch(() => setMics([]))
+        .then((d) => setDevices(d.filter((x) => x.kind === 'audioinput')))
+        .catch(() => setDevices([]))
     void navigator.mediaDevices
       .getUserMedia({ audio: true })
       .then((s) => s.getTracks().forEach((t) => t.stop()))
@@ -144,19 +147,39 @@ export function DeviceSettings({ ctx }: { ctx: Ctx }) {
     return () => navigator.mediaDevices.removeEventListener('devicechange', load)
   }, [])
   const a = ctx.settings.audio
+  useEffect(() => {
+    if (!a.captureSystem || !/\bLinux\b/i.test(navigator.userAgent)) return
+    let active = true
+    void api.audio
+      .ensureLoopback()
+      .then(() => navigator.mediaDevices.enumerateDevices())
+      .then((d) => {
+        if (active) {
+          setDevices(d.filter((x) => x.kind === 'audioinput'))
+          setLoopbackError(null)
+        }
+      })
+      .catch((e) => {
+        if (active) setLoopbackError(e instanceof Error ? e.message : String(e))
+      })
+    return () => {
+      active = false
+    }
+  }, [a.captureSystem])
+  const inputs = devices.filter((d) => d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications')
+  const loopbacks = findLoopbackDevices(inputs)
+  const orderedInputs = [...loopbacks, ...inputs.filter((d) => !loopbacks.some((loopback) => loopback.deviceId === d.deviceId))]
   return (
     <div className="grid2">
       <div className="col">
         <Toggle on={a.captureMic} onChange={(v) => void ctx.patch({ audio: { captureMic: v } })} label="Мой микрофон" hint="Ваша речь — источник «user»" />
         <select className="input" value={a.micDeviceId ?? ''} onChange={(e) => void ctx.patch({ audio: { micDeviceId: e.target.value || null } })}>
           <option value="">Системный по умолчанию</option>
-          {mics
-            .filter((m) => m.deviceId && m.deviceId !== 'default' && m.deviceId !== 'communications')
-            .map((m) => (
-              <option key={m.deviceId} value={m.deviceId}>
-                {m.label || 'Микрофон'}
-              </option>
-            ))}
+          {inputs.map((m) => (
+            <option key={m.deviceId} value={m.deviceId}>
+              {m.label || 'Микрофон'}
+            </option>
+          ))}
         </select>
         <Probe source="user" deviceId={a.micDeviceId} />
       </div>
@@ -165,10 +188,31 @@ export function DeviceSettings({ ctx }: { ctx: Ctx }) {
           on={a.captureSystem}
           onChange={(v) => void ctx.patch({ audio: { captureSystem: v } })}
           label="Звук собеседника (системный звук)"
-          hint="Записывается системный звук, который слышен через выбранное устройство вывода."
+          hint="Выберите вход Monitor/Loopback, который захватывает звук звонка."
         />
         <div className="small muted">Совет: наушники убирают эхо собеседника в микрофоне.</div>
-        <Probe source="remote" deviceId={null} />
+        <label className="field">
+          <span>Источник системного звука</span>
+          <select
+            className="input"
+            value={a.systemDeviceId ?? ''}
+            onChange={(e) => void ctx.patch({ audio: { systemDeviceId: e.target.value || null } })}
+          >
+            <option value="">Автоматически: Monitor/Loopback</option>
+            {orderedInputs.map((device, index) => (
+              <option key={device.deviceId} value={device.deviceId}>
+                {device.label || `Аудиовход ${index + 1}`}
+                {loopbacks.some((loopback) => loopback.deviceId === device.deviceId) ? ' · системный Monitor/Loopback' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="small muted">
+          В Linux для звука собеседника выберите вход Monitor/Loopback от PulseAudio или PipeWire. Обычный выход («динамики») выбрать для захвата нельзя.
+          {!loopbacks.length && ' Сейчас такой вход не найден — проверьте настройки PipeWire/PulseAudio.'}
+        </div>
+        {loopbackError && <div className="small" role="status">{loopbackError}</div>}
+        <Probe source="remote" deviceId={a.systemDeviceId} />
       </div>
     </div>
   )

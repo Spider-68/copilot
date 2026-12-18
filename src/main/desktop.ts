@@ -31,6 +31,7 @@ export function createDashboard(): BrowserWindow {
     // Audio capture lives in this renderer, so I keep it running while minimized to tray.
     webPreferences: { ...webPreferences, backgroundThrottling: false }
   })
+  win.setContentProtection(true)
   load(win, 'index')
   win.once('ready-to-show', () => win.show())
   return win
@@ -78,6 +79,7 @@ export function createOverlay(o: OverlaySettings): BrowserWindow {
     webPreferences: { ...webPreferences, backgroundThrottling: false }
   })
   if (o.pinned) win.setAlwaysOnTop(true)
+  win.setContentProtection(true)
   load(win, 'overlay')
   return win
 }
@@ -96,6 +98,7 @@ export function createPicker(display: Electron.Display): BrowserWindow {
     webPreferences
   })
   win.setAlwaysOnTop(true)
+  win.setContentProtection(true)
   load(win, 'picker')
   return win
 }

@@ -89,6 +89,9 @@ export const api = {
     next: () => call<void>('km:session:next'),
     panic: () => call<void>('km:session:panic')
   },
+  audio: {
+    ensureLoopback: () => call<string>('km:audio:ensure-loopback')
+  },
   approveBudget: () => call<void>('km:budget:approve'),
   preview: () => call<OutgoingPreview>('km:preview'),
   overlay: {

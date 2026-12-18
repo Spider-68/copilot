@@ -38,6 +38,7 @@ import { BudgetManager } from './budget/budget'
 import { extractText } from './context/importers'
 import { chunkText } from './context/retrieval'
 import { runDiagnostics } from './diagnostics'
+import { AudioLoopback } from './audio-loopback'
 import { exportSession } from './export'
 import { checkEndpoint, NetGuard } from './net/guard'
 import { PRESETS } from './providers/presets'
@@ -61,6 +62,7 @@ const dataDir = app.getPath('userData')
 mkdirSync(dataDir, { recursive: true })
 
 const guard = new NetGuard()
+const audioLoopback = new AudioLoopback()
 const settings = new SettingsStore(join(dataDir, 'settings.json'), join(dataDir, 'providers.json'))
 const db = new Db(join(dataDir, 'kairos.db'))
 const interrupted = db.recoverInterrupted()
@@ -483,6 +485,8 @@ function handle(channel: string, fn: (...args: never[]) => unknown): void {
 }
 
 function registerIpc(): void {
+  handle('km:audio:ensure-loopback', () => audioLoopback.ensure())
+
   handle('km:getState', () => ({
     snapshot: sessionMgr.snap,
     settings: s(),
@@ -760,7 +764,19 @@ app.whenReady().then(() => {
 })
 
 app.on('second-instance', showDashboard)
-app.on('before-quit', () => {
+let loopbackCleanupStarted = false
+let quitCleanupDone = false
+app.on('before-quit', (event) => {
+  if (audioLoopback.hasOwnedModule && !loopbackCleanupStarted) {
+    event.preventDefault()
+    loopbackCleanupStarted = true
+    void audioLoopback
+      .dispose()
+      .catch((e) => log('audio_loopback_cleanup_error', { message: e instanceof Error ? e.message : String(e) }))
+      .finally(() => app.quit())
+  }
+  if (quitCleanupDone) return
+  quitCleanupDone = true
   quitting = true
   sessionMgr?.stop()
   asr?.stop()
