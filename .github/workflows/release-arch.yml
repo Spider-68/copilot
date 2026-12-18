@@ -1,4 +1,4 @@
-name: Release (Arch Linux)
+name: Arch Linux release
 
 on:
   push:
@@ -20,17 +20,46 @@ jobs:
       - name: Install Pacman package builder
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential ruby ruby-dev
+          sudo apt-get install -y build-essential cmake libcurl4-openssl-dev ruby ruby-dev
           sudo gem install --no-document fpm
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - run: npm run dist:pacman
-      - name: Upload Pacman package
+      - run: npm run dist
+      - name: Build Linux CUDA whisper engine
+        uses: Jimver/cuda-toolkit@v0.2.24
+        with:
+          cuda: '12.4.1'
+      - name: Compile CUDA whisper engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch b5454 https://github.com/ggml-org/whisper.cpp.git /tmp/whisper.cpp
+          cmake -S /tmp/whisper.cpp -B /tmp/whisper-build \
+            -DGGML_CUDA=ON \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DWHISPER_BUILD_SERVER=ON \
+            -DWHISPER_BUILD_EXAMPLES=OFF \
+            -DWHISPER_BUILD_TESTS=OFF \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build /tmp/whisper-build --target whisper-server --parallel 2
+          mkdir -p release/cuda-stage
+          find /tmp/whisper-build -type f \( -name 'whisper-server' -o -name 'libwhisper.so*' -o -name 'libggml*.so*' \) -exec cp -L '{}' release/cuda-stage/ \;
+          ldd /tmp/whisper-build/bin/whisper-server | awk '/=> \// {print $3}' | while read -r lib; do
+            case "$lib" in
+              /usr/local/cuda/*) cp -L "$lib" release/cuda-stage/ ;;
+            esac
+          done
+          test -x release/cuda-stage/whisper-server
+          tar -C release/cuda-stage -czf release/whisper-linux-cuda-x64.tar.gz .
+          rm -rf release/cuda-stage
+      - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:
           name: copilot-arch-linux
-          path: release/*.pacman
+          path: |
+            release/*.pacman
+            release/whisper-linux-cuda-x64.tar.gz
           if-no-files-found: error
       - name: Attach package to release
         if: startsWith(github.ref, 'refs/tags/')
@@ -40,7 +69,9 @@ jobs:
         run: |
           set -e
           package=$(ls release/*.pacman | head -1)
+          cuda=release/whisper-linux-cuda-x64.tar.gz
           sha=$(sha256sum "$package" | awk '{print $1}')
+          cuda_sha=$(sha256sum "$cuda" | awk '{print $1}')
           name=$(basename "$package")
           ver="${GITHUB_REF_NAME#v}"
           notes="Copilot для Arch Linux.
@@ -54,10 +85,13 @@ jobs:
           Локальное распознавание речи и ответы на вашей модели (BYOK).
 
           **SHA-256** \`${name}\`:
-          \`${sha}\`"
+          \`${sha}\`
+
+          **Linux CUDA движок**
+          \`whisper-linux-cuda-x64.tar.gz\` SHA-256: \`${cuda_sha}\`"
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release edit "$GITHUB_REF_NAME" --title "Copilot ${GITHUB_REF_NAME}" --notes "$notes"
-            gh release upload "$GITHUB_REF_NAME" "$package" --clobber
+            gh release upload "$GITHUB_REF_NAME" "$package" "$cuda" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" --title "Copilot ${GITHUB_REF_NAME}" --notes "$notes" "$package"
+            gh release create "$GITHUB_REF_NAME" --title "Copilot ${GITHUB_REF_NAME}" --notes "$notes" "$package" "$cuda"
           fi

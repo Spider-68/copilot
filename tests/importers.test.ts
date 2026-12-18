@@ -15,6 +15,6 @@ describe('importers', () => {
   })
 
   it('rejects unsupported formats with a readable message', async () => {
-    await expect(extractText(fx('cv.docx').replace('.docx', '.pdf') + '.exe')).rejects.toThrow()
+    await expect(extractText(fx('cv.docx').replace('.docx', '.pdf') + '.bin')).rejects.toThrow()
   })
 })

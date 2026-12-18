@@ -113,7 +113,6 @@ export function Home({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
           <Status name={t('Модель ответов')} st={st.llm} />
           <Status name={t('Изображения')} st={st.vision} />
           <Status name={t('Оверлей')} st={st.overlay} />
-          <Status name={t('Защита экрана')} st={st.protection} />
           <Status name={t('Сеть')} st={st.network} />
         </div>
       </section>

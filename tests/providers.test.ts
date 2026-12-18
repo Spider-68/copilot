@@ -224,7 +224,7 @@ describe('offline guard', () => {
 
   it('rejects dangerous schemes and credentials in URLs', () => {
     const g = new NetGuard()
-    expect(() => g.assertAllowed('file:///C:/Windows/win.ini')).toThrow()
+    expect(() => g.assertAllowed('file:///etc/passwd')).toThrow()
     expect(() => g.assertAllowed('https://user:pass@example.com/v1')).toThrow()
   })
 })

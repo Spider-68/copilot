@@ -1,6 +1,5 @@
 import { BrowserWindow, screen, type Rectangle } from 'electron'
 import { join } from 'node:path'
-import { release } from 'node:os'
 import type { OverlaySettings } from '@shared/types'
 
 const preload = join(__dirname, '../preload/index.js')
@@ -35,13 +34,6 @@ export function createDashboard(): BrowserWindow {
   load(win, 'index')
   win.once('ready-to-show', () => win.show())
   return win
-}
-
-/** WDA_EXCLUDEFROMCAPTURE exists since Windows 10 2004 (build 19041). */
-export function displayProtectionSupported(): boolean {
-  if (process.platform !== 'win32') return false
-  const build = Number(release().split('.')[2] ?? 0)
-  return build >= 19041
 }
 
 export function defaultOverlayBounds(): Rectangle {
@@ -85,7 +77,7 @@ export function createOverlay(o: OverlaySettings): BrowserWindow {
     title: 'Copilot — подсказки',
     webPreferences: { ...webPreferences, backgroundThrottling: false }
   })
-  if (o.pinned) win.setAlwaysOnTop(true, 'screen-saver')
+  if (o.pinned) win.setAlwaysOnTop(true)
   load(win, 'overlay')
   return win
 }
@@ -103,8 +95,7 @@ export function createPicker(display: Electron.Display): BrowserWindow {
     backgroundColor: '#000000',
     webPreferences
   })
-  win.setAlwaysOnTop(true, 'screen-saver')
-  win.setContentProtection(true)
+  win.setAlwaysOnTop(true)
   load(win, 'picker')
   return win
 }

@@ -3,17 +3,15 @@
 [![CI](https://github.com/Magerko/copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/Magerko/copilot/actions/workflows/ci.yml)
 
 Слушает разговор, распознаёт речь локально, замечает вопросы и показывает короткий
-ответ в небольшом оверлее — с опорой на загруженные документы. Windows.
+ответ в небольшом оверлее — с опорой на загруженные документы. Linux (Arch Linux).
 
 ## Возможности
 - Локальное распознавание речи (whisper.cpp): аудио не уходит в сеть и не пишется на диск.
 - Модель ответов на выбор: локальная (Ollama, LM Studio) или облачная по ключу
-  (OpenAI, Anthropic, Gemini, AnyModel, любой OpenAI-совместимый). Ключи — в DPAPI.
+  (OpenAI, Anthropic, Gemini, AnyModel, любой OpenAI-совместимый). Ключи — через системное хранилище секретов.
 - Ответы опираются только на загруженные документы; не найденное помечается `[нет в резюме]`.
 - Снимок выделенной области экрана → vision-модель или локальный OCR.
 - Оверлей не забирает фокус, автоподстройка высоты, регулируемая прозрачность.
-- Окна можно исключить из захвата экрана (флаг Windows SetWindowDisplayAffinity;
-  поддерживается не всеми программами захвата).
 - Сворачивание в трей, аварийная остановка, продолжение прошлой сессии.
 - Учёт расхода по платным моделям и лимиты в настройках. Офлайн-режим блокирует внешние вызовы.
 - Без аккаунта и своего сервера.
@@ -49,15 +47,14 @@
 | Аварийная остановка | `Ctrl+Alt+Backspace` |
 
 ## Для разработчиков
-```powershell
+```bash
 npm install
 npm test
 npm run dev       # разработка
-npm run dist      # AppImage для Arch Linux в release/
-npm run dist:pacman # нативный пакет Arch Linux (.pacman)
+npm run dist      # пакет Arch Linux (.pacman) в release/
 npm run dist:dir  # распакованная Linux-сборка в release/linux-unpacked/
-npm run dist:win  # установщик Windows (.exe)
 ```
+`npm run dist` запускайте в Linux. Для локальной сборки `.pacman` нужен `fpm` (Ruby gem); релизный workflow устанавливает его автоматически.
 Архитектура и решения — в `docs/pipeline/`.
 
 ## Контакты

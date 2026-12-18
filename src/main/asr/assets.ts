@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
-import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
+import { chmodSync, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { spawn } from 'node:child_process'
+import { extract } from 'tar'
 import type { FetchFn } from '../providers/adapter'
 
 export type AsrBackend = 'cpu' | 'cuda'
@@ -40,21 +40,21 @@ export const MODELS: Record<string, ModelAsset> = {
 }
 
 const RELEASE = 'b5454'
-// I copied these digests from the GitHub release API for b5454 (2026-10-28) and pin them so a failed API call never skips the check.
-export const BINARIES: Record<AsrBackend, { url: string; sha256: string; sizeMb: number; label: string }> = {
-  cpu: {
-    url: `https://github.com/ggml-org/whisper.cpp/releases/download/${RELEASE}/whisper-bin-x64.zip`,
-    sha256: '6ba69e3482d7826214f90a6a9c84ca07782aec1e1d0c6a7c30c994fd5d816ccb',
-    sizeMb: 9,
-    label: 'whisper.cpp (CPU)'
+const CUDA_ASSET = 'whisper-linux-cuda-x64.tar.gz'
+const CPU_BINARIES = {
+  x64: {
+    url: `https://github.com/ggml-org/whisper.cpp/releases/download/${RELEASE}/whisper-bin-ubuntu-x64.tar.gz`,
+    sha256: 'a72becf15d7917f990f6313867a52638b82b7f9ef237fb0c980dac56a135781c',
+    sizeMb: 10,
+    label: 'whisper.cpp (Linux CPU)'
   },
-  cuda: {
-    url: `https://github.com/ggml-org/whisper.cpp/releases/download/${RELEASE}/whisper-bin-win-cuda-12.4.0-x64.zip`,
-    sha256: 'afef0b881c500958921c3f5523b50e59ee2ec9b6f5cbd25b324c51ed308a957a',
-    sizeMb: 685,
-    label: 'whisper.cpp (NVIDIA CUDA)'
+  arm64: {
+    url: `https://github.com/ggml-org/whisper.cpp/releases/download/${RELEASE}/whisper-bin-ubuntu-arm64.tar.gz`,
+    sha256: '6b95ebfc60447df48e70ef00a73bdc3f41679ed2d01ef465827206a2ff325149',
+    sizeMb: 5,
+    label: 'whisper.cpp (Linux CPU)'
   }
-}
+} as const
 
 export interface Progress {
   name: string
@@ -65,7 +65,8 @@ export interface Progress {
 export class AsrAssets {
   constructor(
     private root: string,
-    private fetch: FetchFn
+    private fetch: FetchFn,
+    private appVersion: string
   ) {
     mkdirSync(join(root, 'models'), { recursive: true })
   }
@@ -81,7 +82,7 @@ export class AsrAssets {
   serverPath(backend: AsrBackend): string | null {
     const dir = join(this.root, backend)
     if (!existsSync(dir)) return null
-    const found = findFile(dir, 'whisper-server.exe')
+    const found = findFile(dir, 'whisper-server')
     return found
   }
 
@@ -99,20 +100,58 @@ export class AsrAssets {
   }
 
   async downloadBinary(backend: AsrBackend, onProgress: (p: Progress) => void, signal?: AbortSignal): Promise<void> {
-    const b = BINARIES[backend]
-    const zip = join(this.root, `${backend}.zip.part`)
-    const sha = await this.download(b.url, zip, b.label, onProgress, signal)
+    const b = backend === 'cpu' ? this.cpuBinary() : await this.cudaBinary()
+    const archive = join(this.root, `${backend}.tar.gz.part`)
+    const sha = await this.download(b.url, archive, b.label, onProgress, signal)
     if (sha !== b.sha256) {
-      rmSync(zip, { force: true })
+      rmSync(archive, { force: true })
       throw new Error(`Контрольная сумма архива не совпала (${sha.slice(0, 12)}…) — файл удалён`)
     }
     const dir = join(this.root, backend)
     rmSync(dir, { recursive: true, force: true })
     mkdirSync(dir, { recursive: true })
-    // bsdtar ships with Windows 10 1803+ and reads zip; a Git/MSYS tar earlier in PATH does not.
-    await run(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe'), ['-xf', zip, '-C', dir])
-    rmSync(zip, { force: true })
-    if (!this.serverPath(backend)) throw new Error('В архиве нет whisper-server.exe')
+    try {
+      await extract({ file: archive, cwd: dir })
+    } finally {
+      rmSync(archive, { force: true })
+    }
+    const server = this.serverPath(backend)
+    if (!server) throw new Error('В архиве Linux-сборки нет исполняемого файла whisper-server')
+    chmodSync(server, 0o755)
+  }
+
+  private cpuBinary(): { url: string; sha256: string; sizeMb: number; label: string } {
+    if (process.arch !== 'x64' && process.arch !== 'arm64') throw new Error(`Linux ASR не поддерживает архитектуру ${process.arch}`)
+    return CPU_BINARIES[process.arch]
+  }
+
+  private async cudaBinary(): Promise<{ url: string; sha256: string; sizeMb: number; label: string }> {
+    if (process.arch !== 'x64') throw new Error('CUDA-движок whisper.cpp доступен только для Linux x64')
+    const version = this.appVersion.replace(/^v/, '')
+    const response = await this.fetch(`https://api.github.com/repos/Spider-68/copilot/releases/tags/v${version}`, {
+      headers: { Accept: 'application/vnd.github+json' }
+    })
+    if (!response.ok) throw new Error(`CUDA-движок не опубликован для версии ${version} (HTTP ${response.status})`)
+    const release = (await response.json()) as { assets?: unknown }
+    if (!Array.isArray(release.assets)) throw new Error('GitHub Release не содержит список файлов CUDA-сборки')
+    const asset = release.assets.find(
+      (item): item is { name: string; digest: string; browser_download_url: string } =>
+        !!item &&
+        typeof item === 'object' &&
+        'name' in item &&
+        'digest' in item &&
+        'browser_download_url' in item &&
+        typeof item.name === 'string' &&
+        typeof item.digest === 'string' &&
+        typeof item.browser_download_url === 'string' &&
+        item.name === CUDA_ASSET
+    )
+    const expectedUrl = `https://github.com/Spider-68/copilot/releases/download/v${version}/${CUDA_ASSET}`
+    const sha256 = asset?.digest.match(/^sha256:([a-f0-9]{64})$/i)?.[1]
+    if (!asset || asset.browser_download_url !== expectedUrl || !sha256) {
+      throw new Error(`В GitHub Release v${version} нет проверяемой Linux CUDA-сборки`)
+    }
+    return { url: expectedUrl, sha256, sizeMb: 300, label: 'whisper.cpp (Linux NVIDIA CUDA)' }
   }
 
   private async download(url: string, dest: string, name: string, onProgress: (p: Progress) => void, signal?: AbortSignal): Promise<string> {
@@ -157,12 +196,4 @@ function findFile(dir: string, name: string): string | null {
     }
   }
   return null
-}
-
-function run(cmd: string, args: string[]): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const p = spawn(cmd, args, { windowsHide: true })
-    p.on('error', reject)
-    p.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${cmd} завершился с кодом ${code}`))))
-  })
 }

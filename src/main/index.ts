@@ -15,7 +15,7 @@ import {
   Tray
 } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type {
   AnswerKind,
@@ -50,20 +50,9 @@ import { redact, redactDeep } from './storage/redact'
 import { SecretStore } from './storage/secrets'
 import { SettingsStore } from './storage/settings'
 import { appIcon } from './util/png'
-import { createDashboard, createOverlay, createPicker, displayProtectionSupported, sanitizeBounds } from './windows/windows'
+import { createDashboard, createOverlay, createPicker, sanitizeBounds } from './desktop'
 
-app.setAppUserModelId('app.copilot')
-// I keep runtime data outside OneDrive/Cyrillic paths: whisper.cpp opens model files with ANSI APIs.
-// The app was renamed kairos-m → copilot; I move the old data folder once so settings and models carry over.
-const dataHome = app.getPath('appData')
-const newData = join(dataHome, 'copilot')
-const oldData = join(dataHome, 'kairos-m')
-try {
-  if (!existsSync(newData) && existsSync(oldData)) renameSync(oldData, newData)
-} catch {
-  // a locked file aborts the move; fall back to whichever folder exists
-}
-app.setPath('userData', existsSync(newData) ? newData : oldData)
+app.setPath('userData', join(app.getPath('appData'), 'copilot'))
 // I key the lock by userData, so it has to come after setPath; app.quit() alone would leave this module
 // running, and a second instance would run migrations and mark the live session as interrupted.
 if (!app.requestSingleInstanceLock()) process.exit(0)
@@ -167,31 +156,11 @@ function applySettings(prev: Settings | null): void {
   if (!prev || JSON.stringify(prev.shortcuts) !== JSON.stringify(st.shortcuts)) registerShortcuts()
   if (overlay && prev) {
     const o = st.overlay
-    overlay.setAlwaysOnTop(o.pinned, 'screen-saver')
-    if (prev.overlay.protect !== o.protect) applyProtection()
+    overlay.setAlwaysOnTop(o.pinned)
     if (prev.overlay.theme !== o.theme) overlay.setBackgroundColor(o.theme === 'dark' ? '#14161b' : '#f7f7f5')
   }
-  if (!prev || prev.window.protectFromCapture !== st.window.protectFromCapture) applyWindowProtection()
   updateLlmStatus()
   broadcast('km:settings', st)
-}
-
-// Windows gives no feedback on whether a capture tool honours the flag, so I never show 'set' as a green guarantee.
-function applyProtection(): void {
-  const want = s().overlay.protect
-  const supported = displayProtectionSupported()
-  const live = !!overlay && !overlay.isDestroyed()
-  if (live) overlay!.setContentProtection(want && supported)
-  sessionMgr.setStatus(
-    'protection',
-    !want
-      ? { state: 'off', label: 'выкл.' }
-      : !supported
-        ? { state: 'error', label: 'не поддерживается этой версией Windows' }
-        : live
-          ? { state: 'warn', label: 'флаг установлен — работает не со всеми программами захвата, проверьте у получателя' }
-          : { state: 'warn', label: 'включится при показе подсказок' }
-  )
 }
 
 function ensureOverlay(): BrowserWindow {
@@ -216,7 +185,6 @@ function ensureOverlay(): BrowserWindow {
     overlay?.webContents.send('km:settings', s())
     overlay?.webContents.send('km:snapshot', sessionMgr.snap)
   })
-  applyProtection()
   return overlay
 }
 
@@ -244,14 +212,8 @@ function showDashboard(): void {
 
 function makeDashboard(): BrowserWindow {
   const w = createDashboard()
-  let trayHintShown = false
   const toTray = () => {
     w.hide()
-    // I nudge once so the window doesn't just "vanish" the first time.
-    if (!trayHintShown && tray) {
-      trayHintShown = true
-      tray.displayBalloon?.({ title: 'Copilot', content: 'Свёрнуто в трей. Нажмите значок, чтобы открыть.' })
-    }
   }
   w.on('close', (e) => {
     // I hide to tray on close unless the user is quitting; the session (and its capture) keeps running.
@@ -268,15 +230,7 @@ function makeDashboard(): BrowserWindow {
     dashboard = null
     if (!quitting) app.quit()
   })
-  w.setContentProtection(s().window.protectFromCapture && displayProtectionSupported())
   return w
-}
-
-// I tie the main window and the region picker to one flag; the overlay keeps its own (overlay.protect).
-function applyWindowProtection(): void {
-  const want = s().window.protectFromCapture && displayProtectionSupported()
-  if (dashboard && !dashboard.isDestroyed()) dashboard.setContentProtection(want)
-  if (picker && !picker.isDestroyed()) picker.setContentProtection(want)
 }
 
 function afterStart(id: string, mode: 'practice' | 'live' | 'meeting'): string {
@@ -400,8 +354,7 @@ async function beginRegion(): Promise<void> {
   const cursor = screen.getCursorScreenPoint()
   const display = screen.getDisplayNearestPoint(cursor)
   const overlayWasVisible = !!overlay?.isVisible()
-  const protectedOverlay = s().overlay.protect && displayProtectionSupported()
-  if (overlayWasVisible && !protectedOverlay) overlay!.hide()
+  if (overlayWasVisible) overlay!.hide()
   try {
     const size = { width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) }
     const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size })
@@ -409,10 +362,9 @@ async function beginRegion(): Promise<void> {
     if (!src) throw new Error('Не удалось получить изображение экрана')
     const dataUrl = src.thumbnail.toDataURL()
     picker = createPicker(display)
-    applyWindowProtection()
     picker.on('closed', () => {
       picker = null
-      if (overlayWasVisible && !protectedOverlay) overlay?.showInactive()
+      if (overlayWasVisible) overlay?.showInactive()
     })
     picker.webContents.once('did-finish-load', () => {
       picker?.webContents.send('km:picker-init', { dataUrl, scale: display.scaleFactor, hasVision: !!registry.resolve('vision', s()), ocr: ocr.installed() })
@@ -420,7 +372,7 @@ async function beginRegion(): Promise<void> {
       picker?.focus()
     })
   } catch (e) {
-    if (overlayWasVisible && !protectedOverlay) overlay?.showInactive()
+    if (overlayWasVisible) overlay?.showInactive()
     sessionMgr.notice(e instanceof Error ? e.message : String(e))
   }
 }
@@ -507,15 +459,6 @@ function lockDownSessions(): void {
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => {
     cb(permission === 'media' || permission === 'display-capture' || permission === 'clipboard-sanitized-write')
   })
-  session.defaultSession.setDisplayMediaRequestHandler(
-    (_req, cb) => {
-      void desktopCapturer.getSources({ types: ['screen'] }).then((sources) => {
-        // I use only the audio loopback; the renderer stops the video track immediately.
-        cb(sources[0] ? { video: sources[0], audio: 'loopback' } : {})
-      })
-    },
-    { useSystemPicker: false }
-  )
   app.on('web-contents-created', (_e, wc) => {
     wc.setWindowOpenHandler(({ url }) => {
       if (/^https:\/\//.test(url)) void shell.openExternal(url)
@@ -723,6 +666,7 @@ function registerIpc(): void {
   })
   handle('km:ocr:install', () => ocr.install().then(updateLlmStatus))
   handle('km:gpu', async () => {
+    if (process.arch !== 'x64') return false
     const info = (await app.getGPUInfo('basic')) as { gpuDevice?: { vendorId: number; active?: boolean }[] }
     return (info.gpuDevice ?? []).some((g) => g.vendorId === 0x10de)
   })
@@ -735,7 +679,6 @@ function registerIpc(): void {
       ocr,
       secretsOk: secrets.available(),
       shortcutConflicts: [...shortcutConflicts],
-      protectionSupported: displayProtectionSupported(),
       db,
       guard
     })
@@ -754,7 +697,7 @@ app.whenReady().then(() => {
     decrypt: (b) => safeStorage.decryptString(b)
   })
   registry = new ProviderRegistry(settings, secrets, guard)
-  assets = new AsrAssets(join(dataDir, 'asr'), guard.fetch)
+  assets = new AsrAssets(join(dataDir, 'asr'), guard.fetch, app.getVersion())
   ocr = new Ocr(join(dataDir, 'ocr'), guard.fetch)
   const dayStart = new Date()
   dayStart.setHours(0, 0, 0, 0)
@@ -806,7 +749,6 @@ app.whenReady().then(() => {
   lockDownSessions()
   registerIpc()
   applySettings(null)
-  applyProtection()
   if (interrupted) sessionMgr.snap.notice = 'Прошлая сессия завершилась аварийно — её транскрипт сохранён в «Истории».'
 
   const icon = nativeImage.createFromBuffer(appIcon(64))

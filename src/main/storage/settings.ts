@@ -17,7 +17,6 @@ export const DEFAULT_SETTINGS: Settings = {
     fontScale: 1,
     expanded: false,
     theme: 'dark',
-    protect: true,
     pinned: true
   },
   shortcuts: {
@@ -36,7 +35,7 @@ export const DEFAULT_SETTINGS: Settings = {
   roles: {},
   activeProfileId: 'default',
   consent: { mic: false, system: false, screen: false, cloud: false, history: false, participants: false, acceptedAt: null },
-  window: { minimizeToTray: true, protectFromCapture: true, panicQuits: false }
+  window: { minimizeToTray: true, panicQuits: false }
 }
 
 export function deepMerge<T>(base: T, patch: DeepPartial<T> | undefined): T {

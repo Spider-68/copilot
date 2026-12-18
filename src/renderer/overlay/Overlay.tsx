@@ -105,11 +105,6 @@ export function Overlay() {
       <header className="ov-head">
         <span className={`dot ${snap.listening ? (snap.state === 'generating' ? 'busy' : 'ok') : snap.sessionId ? 'warn' : ''}`} />
         <span className="ov-state">{t(STATE_LABEL[snap.state] ?? (q ? 'Вопрос' : 'Слушаю…'))}</span>
-        {snap.status.protection.state === 'ok' && (
-          <span className="ov-shield" title={snap.status.protection.label}>
-            ◈
-          </span>
-        )}
         <span className="grow" />
         <button className="ov-btn" title={t('Ответить сейчас')} onClick={() => void api.session.answerNow()}>
           ↵

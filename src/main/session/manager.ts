@@ -69,7 +69,7 @@ export function emptySnapshot(): AppSnapshot {
     recentQuestions: [],
     partial: {},
     segments: [],
-    status: { mic: OFF, system: OFF, asr: OFF, llm: OFF, vision: OFF, overlay: OFF, protection: OFF, network: { state: 'ok', label: 'онлайн' } },
+    status: { mic: OFF, system: OFF, asr: OFF, llm: OFF, vision: OFF, overlay: OFF, network: { state: 'ok', label: 'онлайн' } },
     cost: { usd: 0, unknownPriced: 0, requests: 0 },
     budgetBlocked: null,
     levels: { user: 0, remote: 0 },

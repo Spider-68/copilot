@@ -7,10 +7,7 @@ export interface Cipher {
   decrypt(data: Buffer): string
 }
 
-/**
- * I never let keys touch settings.json or SQLite. The file holds only DPAPI blobs (Electron safeStorage),
- * which decrypt solely under the same Windows user.
- */
+/** Provider keys are stored only as encrypted blobs through Electron's system-backed safeStorage. */
 export class SecretStore {
   private blobs: Record<string, string> = {}
 
@@ -50,7 +47,7 @@ export class SecretStore {
   }
 
   set(id: string, value: string): void {
-    if (!this.cipher.available()) throw new Error('Системное шифрование (DPAPI) недоступно — ключ не сохранён')
+    if (!this.cipher.available()) throw new Error('Системное хранилище секретов недоступно — ключ не сохранён')
     const old = this.get(id)
     if (old) unregisterSecret(old)
     this.blobs[id] = this.cipher.encrypt(value).toString('base64')

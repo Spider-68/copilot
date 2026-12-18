@@ -102,7 +102,7 @@ function Probe({ source, deviceId }: { source: Source; deviceId: string | null }
           : max > 0.004
             ? 'Очень тихо — проверьте громкость.'
             : source === 'user'
-              ? 'Тишина. Проверьте выбранный микрофон и его громкость в Windows.'
+              ? 'Тишина. Проверьте выбранный микрофон и его громкость.'
               : 'Тишина. Включите звук в звонке/видео во время проверки.'
       )
     } catch (e) {
@@ -165,7 +165,7 @@ export function DeviceSettings({ ctx }: { ctx: Ctx }) {
           on={a.captureSystem}
           onChange={(v) => void ctx.patch({ audio: { captureSystem: v } })}
           label="Звук собеседника (системный звук)"
-          hint="WASAPI loopback: весь звук, который играет Windows. Захват отдельного приложения пока не поддерживается."
+          hint="Записывается системный звук, который слышен через выбранное устройство вывода."
         />
         <div className="small muted">Совет: наушники убирают эхо собеседника в микрофоне.</div>
         <Probe source="remote" deviceId={null} />

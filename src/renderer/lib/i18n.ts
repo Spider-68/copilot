@@ -42,7 +42,6 @@ const DICT: Record<string, [uk: string, en: string]> = {
   'Модель ответов': ['Модель відповідей', 'Answer model'],
   Изображения: ['Зображення', 'Vision'],
   Оверлей: ['Оверлей', 'Overlay'],
-  'Защита экрана': ['Захист екрана', 'Capture protection'],
   Сеть: ['Мережа', 'Network'],
   Тренировка: ['Тренування', 'Practice'],
   'Интервью / звонок': ['Інтерв’ю / дзвінок', 'Interview / call'],

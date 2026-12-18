@@ -48,22 +48,15 @@ describe('vocabulary normalization (never invents a term)', () => {
 })
 
 describe('whisper-server crash diagnosis', () => {
-  it('spots a missing VC++ runtime (by exit code and by stderr)', () => {
-    // 0xC0000135 (DLL not found) comes back as a signed int32 on Windows.
-    expect(diagnoseWhisperFailure(-1073741515, [])).toMatch(/Visual C\+\+/)
-    expect(diagnoseWhisperFailure(1, ['msvcp140.dll was not found'])).toMatch(/Visual C\+\+/)
+  it('spots an unsupported CPU (missing required instructions)', () => {
+    expect(diagnoseWhisperFailure(1, ['Illegal instruction'])).toMatch(/инструкц/)
   })
 
-  it('spots an unsupported CPU (no AVX)', () => {
-    expect(diagnoseWhisperFailure(-1073741795, [])).toMatch(/AVX/) // 0xC000001D illegal instruction
-    expect(diagnoseWhisperFailure(1, ['Illegal instruction'])).toMatch(/AVX/)
-  })
-
-  it('spots CUDA, corrupt model, busy port and access violation', () => {
+  it('spots CUDA, corrupt model, busy port and permission errors', () => {
     expect(diagnoseWhisperFailure(1, ['CUDA error: out of memory'])).toMatch(/CUDA/)
     expect(diagnoseWhisperFailure(1, ['failed to load model from file'])).toMatch(/модел/)
     expect(diagnoseWhisperFailure(1, ['error: bind: address already in use'])).toMatch(/порт занят/)
-    expect(diagnoseWhisperFailure(-1073741819, [])).toMatch(/access violation/) // 0xC0000005
+    expect(diagnoseWhisperFailure(1, ['permission denied'])).toMatch(/прав/)
   })
 
   it('returns null for a clean/unknown exit', () => {

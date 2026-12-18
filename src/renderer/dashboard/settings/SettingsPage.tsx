@@ -32,7 +32,7 @@ export function SettingsPage({ ctx, snap, asr, tab }: { ctx: Ctx; snap: AppSnaps
       </nav>
       {cur === 'providers' && <ProvidersTab ctx={ctx} />}
       {cur === 'audio' && <AudioTab ctx={ctx} asr={asr} />}
-      {cur === 'overlay' && <OverlayTab ctx={ctx} snap={snap} />}
+      {cur === 'overlay' && <OverlayTab ctx={ctx} />}
       {cur === 'shortcuts' && <ShortcutsTab ctx={ctx} />}
       {cur === 'privacy' && <PrivacyTab ctx={ctx} />}
       {cur === 'usage' && <UsageTab ctx={ctx} snap={snap} />}
@@ -41,7 +41,7 @@ export function SettingsPage({ ctx, snap, asr, tab }: { ctx: Ctx; snap: AppSnaps
   )
 }
 
-function OverlayTab({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
+function OverlayTab({ ctx }: { ctx: Ctx }) {
   const o = ctx.settings.overlay
   return (
     <div className="col" style={{ gap: 16 }}>
@@ -105,44 +105,12 @@ function OverlayTab({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
         </div>
       </Section>
 
-      <Section title="Защита от демонстрации экрана">
-        <Toggle
-          on={o.protect}
-          onChange={(v) => void ctx.patch({ overlay: { protect: v } })}
-          label="Скрывать окно подсказок из захвата экрана"
-          hint={`Статус: ${snap.status.protection.label}`}
-        />
-        <div className="banner small">
-          Это системный флаг Windows (SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE). Он <b>не гарантирует</b> невидимость: разные программы захватывают
-          экран по-разному, и мы не обходим средства контроля. Режим тренировки работает полноценно без него.
-        </div>
-        <div className="col small">
-          <b>Как проверить у себя (2 минуты):</b>
-          <ol style={{ margin: 0, paddingLeft: 18 }}>
-            <li>Откройте подсказки (оверлей) поверх окна.</li>
-            <li>Начните демонстрацию экрана в Zoom/Meet/Teams или OBS.</li>
-            <li>Посмотрите на результат со второго устройства/второго аккаунта или в окне предпросмотра OBS.</li>
-            <li>Оверлей не виден — защита работает для этого способа захвата. Виден — не полагайтесь на неё.</li>
-          </ol>
-          <div className="faint">
-            Проверено автоматически: захват экрана Chromium (Electron desktopCapturer) — окно исключается. Не проверено: Zoom, Teams, Meet, OBS Game/Window
-            Capture, RDP — проверьте сами по шагам выше.
-          </div>
-        </div>
-        <Toggle
-          on={ctx.settings.window.protectFromCapture}
-          onChange={(v) => void ctx.patch({ window: { protectFromCapture: v } })}
-          label="Скрывать из захвата и главное окно, и выбор области"
-          hint="Тот же флаг Windows. Если на звонке попросят показать экран, окна Copilot не попадут в поток — но вы их видите. Не гарантия: зависит от программы захвата."
-        />
-      </Section>
-
       <Section title="Окно и трей">
         <Toggle
           on={ctx.settings.window.minimizeToTray}
           onChange={(v) => void ctx.patch({ window: { minimizeToTray: v } })}
           label="Сворачивать в трей при закрытии и сворачивании"
-          hint="Окно прячется в значок рядом с часами, приложение и сессия продолжают работать. Полный выход — через меню значка в трее."
+          hint="Окно прячется в системный трей, приложение и сессия продолжают работать. Полный выход — через меню значка."
         />
         <Toggle
           on={ctx.settings.window.panicQuits}
@@ -264,8 +232,8 @@ function PrivacyTab({ ctx }: { ctx: Ctx }) {
       </Section>
       <Section title="Данные">
         <div className="small">
-          История, транскрипты и индексы документов лежат в SQLite в <span className="mono">%APPDATA%\copilot</span>. Ключи — в отдельном файле, зашифрованном
-          Windows (DPAPI). Сырое аудио не сохраняется.
+          История, транскрипты и индексы документов лежат в SQLite в <span className="mono">~/.config/copilot</span>. Ключи — в отдельном файле,
+          зашифрованном системным хранилищем секретов. Сырое аудио не сохраняется.
         </div>
         <div className="small muted">
           Важно: то, что приложение не шлёт данные своим серверам, не значит, что данные не уходят провайдеру модели. Облачный провайдер получает текст вопроса

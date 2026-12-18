@@ -183,7 +183,6 @@ export interface OverlaySettings {
   fontScale: number
   expanded: boolean
   theme: 'dark' | 'light'
-  protect: boolean
   pinned: boolean
 }
 
@@ -220,8 +219,6 @@ export interface Settings {
 export interface WindowSettings {
   /** Close/minimize hides the main window to the tray instead of quitting; the session keeps running. */
   minimizeToTray: boolean
-  /** Apply WDA_EXCLUDEFROMCAPTURE to the main window and region picker too, so a shared screen does not reveal them. */
-  protectFromCapture: boolean
   /** Emergency stop fully quits the app (process gone) instead of only stopping capture and hiding the overlay. */
   panicQuits: boolean
 }
@@ -266,7 +263,7 @@ export interface AppSnapshot {
   recentQuestions: { questionId: string; text: string }[]
   partial: Partial<Record<Source, string>>
   segments: TranscriptSegment[]
-  status: Record<'mic' | 'system' | 'asr' | 'llm' | 'vision' | 'overlay' | 'protection' | 'network', ComponentStatus>
+  status: Record<'mic' | 'system' | 'asr' | 'llm' | 'vision' | 'overlay' | 'network', ComponentStatus>
   cost: SessionCost
   budgetBlocked: string | null
   levels: Record<Source, number>

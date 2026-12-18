@@ -13,7 +13,6 @@ export interface DiagDeps {
   ocr: Ocr
   secretsOk: boolean
   shortcutConflicts: string[]
-  protectionSupported: boolean
   db: Db
   guard: NetGuard
 }
@@ -26,9 +25,9 @@ export async function runDiagnostics(d: DiagDeps): Promise<DiagReport> {
 
   add(
     'secrets',
-    'Хранилище ключей (DPAPI)',
+    'Хранилище ключей',
     d.secretsOk,
-    d.secretsOk ? 'Ключи шифруются системой Windows под вашей учётной записью' : 'Шифрование недоступно — ключи не сохраняются'
+    d.secretsOk ? 'Ключи зашифрованы системным хранилищем секретов' : 'Системное хранилище недоступно — ключи не сохраняются'
   )
 
   const st = d.asr.status
@@ -67,15 +66,6 @@ export async function runDiagnostics(d: DiagDeps): Promise<DiagReport> {
     d.shortcutConflicts.length === 0,
     d.shortcutConflicts.length ? `Конфликты: ${d.shortcutConflicts.join('; ')}` : 'Все сочетания зарегистрированы, конфликтов нет'
   )
-  add(
-    'protection',
-    'Защита окна подсказок от захвата',
-    d.protectionSupported ? null : false,
-    d.protectionSupported
-      ? 'Системный флаг WDA_EXCLUDEFROMCAPTURE доступен. Результат зависит от способа захвата — проверьте у получателя: начните демонстрацию экрана и попросите собеседника сказать, видно ли окно подсказок.'
-      : 'Нужна Windows 10 2004 или новее'
-  )
-
   if (d.settings.offline) {
     try {
       await d.guard.fetch('https://example.com/')

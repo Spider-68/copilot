@@ -119,23 +119,18 @@ export interface SidecarOptions {
   onLog?: (line: string) => void
 }
 
-// Maps a whisper-server startup crash to an actionable hint. Windows reports exception codes as a signed
-// int32, so I normalize to unsigned before matching the well-known NTSTATUS values.
+// Maps a whisper-server startup crash to an actionable hint.
 export function diagnoseWhisperFailure(exitCode: number | null, lines: string[]): string | null {
   const text = lines.join('\n').toLowerCase()
-  const u = (exitCode ?? 0) >>> 0
-  if (/msvcp140|vcruntime140|vcomp140|the code execution cannot proceed|не удалось запустить/.test(text) || u === 0xc0000135)
-    return 'не хватает Microsoft Visual C++ Redistributable (x64) — установите его с сайта Microsoft и перезапустите'
-  if (/illegal instruction|invalid opcode|unsupported instruction/.test(text) || u === 0xc000001d)
-    return 'процессор, похоже, без нужных инструкций (AVX) — на старом CPU whisper.cpp может не запускаться'
-  if (/cuda|cublas|nvcuda|cudart|no cuda-capable|cublaslt/.test(text))
+  if (/illegal instruction|invalid opcode|unsupported instruction/.test(text) || exitCode === 132)
+    return 'процессор не поддерживает необходимые инструкции — whisper.cpp не может запуститься'
+  if (/cuda|cublas|nvidia|cudart|no cuda-capable|cublaslt/.test(text))
     return 'ошибка CUDA/видеокарты — обновите драйвер NVIDIA или выберите CPU-движок в «Настройки → Распознавание»'
   if (/failed to load model|invalid model|unknown (model )?architecture|bad magic|wrong magic|ggml_|corrupt/.test(text))
     return 'файл модели повреждён или несовместим — удалите и скачайте модель заново'
   if (/address already in use|eaddrinuse|bind.*fail/.test(text)) return 'порт занят другим процессом — закройте лишние копии и попробуйте снова'
-  if (u === 0xc0000005) return 'аварийное завершение (access violation) — возможно, повреждён движок или модель; переустановите распознавание'
-  if (/access is denied|отказано в доступе|0x80070005/.test(text) || u === 0xc0000022)
-    return 'запуск заблокирован (антивирус или права доступа) — добавьте папку приложения в исключения'
+  if (/permission denied|access denied|отказано в доступе/.test(text))
+    return 'недостаточно прав для запуска движка распознавания'
   return null
 }
 
@@ -166,7 +161,12 @@ export class WhisperSidecar {
     this.exitCode = null
     this.tail = []
     const args = ['-m', this.opts.modelPath, '--host', '127.0.0.1', '--port', String(this.port), '-t', String(this.opts.threads)]
-    this.proc = spawn(this.opts.serverPath, args, { cwd: dirname(this.opts.serverPath), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    const dir = dirname(this.opts.serverPath)
+    this.proc = spawn(this.opts.serverPath, args, {
+      cwd: dir,
+      env: { ...process.env, LD_LIBRARY_PATH: [dir, process.env.LD_LIBRARY_PATH].filter(Boolean).join(':') },
+      stdio: ['ignore', 'pipe', 'pipe']
+    })
     const onData = (b: Buffer) => {
       for (const line of b.toString('utf8').split('\n')) {
         const t = line.trim()

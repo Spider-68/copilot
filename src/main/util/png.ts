@@ -100,23 +100,3 @@ export function appIcon(size: number): Buffer {
 export function solidPng(size: number, rgb: [number, number, number]): Buffer {
   return makePng(size, size, () => [rgb[0], rgb[1], rgb[2], 255])
 }
-
-/** Windows .ico with embedded PNG images (supported since Vista). */
-export function makeIco(pngs: { size: number; data: Buffer }[]): Buffer {
-  const header = Buffer.alloc(6 + 16 * pngs.length)
-  header.writeUInt16LE(0, 0)
-  header.writeUInt16LE(1, 2)
-  header.writeUInt16LE(pngs.length, 4)
-  let offset = header.length
-  pngs.forEach((p, i) => {
-    const o = 6 + i * 16
-    header[o] = p.size >= 256 ? 0 : p.size
-    header[o + 1] = p.size >= 256 ? 0 : p.size
-    header.writeUInt16LE(1, o + 4)
-    header.writeUInt16LE(32, o + 6)
-    header.writeUInt32LE(p.data.length, o + 8)
-    header.writeUInt32LE(offset, o + 12)
-    offset += p.data.length
-  })
-  return Buffer.concat([header, ...pngs.map((p) => p.data)])
-}

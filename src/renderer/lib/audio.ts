@@ -206,7 +206,7 @@ export class CaptureController {
       this.restarts[source] = 0 // only consecutive failures should count toward the reopen cap
       if (source === 'remote') this.outputSig = outputSignature(await navigator.mediaDevices.enumerateDevices())
       const label = stream.getAudioTracks()[0]?.label || (source === 'user' ? 'микрофон' : 'системный звук')
-      km.sendAudioStatus({ source, state: 'ok', label: source === 'remote' ? 'весь звук Windows (loopback)' : label })
+      km.sendAudioStatus({ source, state: 'ok', label: source === 'remote' ? 'системный звук' : label })
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
       km.sendAudioStatus({
@@ -247,7 +247,7 @@ export class CaptureController {
       const gone = !devices.some((d) => d.kind === 'audioinput' && d.deviceId === id)
       if (gone || !this.opts.micDeviceId) await this.reopen('user', 'смена микрофона')
     }
-    // Loopback binds to the default output at open time; follow Windows when it switches (speakers → headphones).
+    // The loopback capture binds to the current output device; reopen when the output device changes.
     if (this.channels.remote) {
       const sig = outputSignature(devices)
       if (this.outputSig !== null && sig !== this.outputSig) await this.reopen('remote', 'смена устройства вывода')
@@ -256,7 +256,7 @@ export class CaptureController {
   }
 }
 
-// Signature of the current default output + the set of outputs; it changes when Windows switches playback device.
+// The device list signature detects output-device changes even when the default label stays the same.
 function outputSignature(devices: MediaDeviceInfo[]): string {
   const outs = devices.filter((d) => d.kind === 'audiooutput')
   const def = outs.find((d) => d.deviceId === 'default')
