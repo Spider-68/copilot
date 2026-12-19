@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:cuda": "node scripts/test-cuda.mjs",
-    "dist": "electron-vite build && electron-builder --linux pacman",
+    "dist": "electron-vite build && electron-builder --linux pacman --publish never",
     "dist:dir": "electron-vite build && electron-builder --linux dir",
     "icon": "node scripts/make-icon.ts"
   },
