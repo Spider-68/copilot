@@ -45,10 +45,9 @@ jobs:
           cmake --build /tmp/whisper-build --target whisper-server --parallel 2
           mkdir -p release/cuda-stage
           find /tmp/whisper-build -type f \( -name 'whisper-server' -o -name 'libwhisper.so*' -o -name 'libggml*.so*' \) -exec cp -L '{}' release/cuda-stage/ \;
+          cuda_root="$(dirname "$(dirname "$(readlink -f "$(command -v nvcc)")")")"
           ldd /tmp/whisper-build/bin/whisper-server | awk '/=> \// {print $3}' | while read -r lib; do
-            case "$lib" in
-              /usr/local/cuda/*) cp -L "$lib" release/cuda-stage/ ;;
-            esac
+            if [[ "$lib" == "$cuda_root/"* ]]; then cp -L "$lib" release/cuda-stage/; fi
           done
           test -x release/cuda-stage/whisper-server
           tar -C release/cuda-stage -czf release/whisper-linux-cuda-x64.tar.gz .

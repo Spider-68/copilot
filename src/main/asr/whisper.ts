@@ -3,6 +3,7 @@ import { createServer } from 'node:net'
 import { dirname } from 'node:path'
 import type { Lang } from '@shared/types'
 import type { FetchFn } from '../providers/adapter'
+import type { AsrBackend } from './assets'
 
 export interface WhisperResult {
   text: string
@@ -114,9 +115,24 @@ async function freePort(): Promise<number> {
 export interface SidecarOptions {
   serverPath: string
   modelPath: string
+  backend: AsrBackend
   threads: number
   onExit?: (code: number | null) => void
   onLog?: (line: string) => void
+}
+
+export function whisperServerArgs(opts: Pick<SidecarOptions, 'modelPath' | 'backend' | 'threads'>, port: number): string[] {
+  return [
+    '-m',
+    opts.modelPath,
+    '--host',
+    '127.0.0.1',
+    '--port',
+    String(port),
+    '-t',
+    String(opts.threads),
+    ...(opts.backend === 'cuda' ? ['-dev', '0'] : [])
+  ]
 }
 
 // Maps a whisper-server startup crash to an actionable hint.
@@ -160,7 +176,7 @@ export class WhisperSidecar {
     this.stopping = false
     this.exitCode = null
     this.tail = []
-    const args = ['-m', this.opts.modelPath, '--host', '127.0.0.1', '--port', String(this.port), '-t', String(this.opts.threads)]
+    const args = whisperServerArgs(this.opts, this.port)
     const dir = dirname(this.opts.serverPath)
     this.proc = spawn(this.opts.serverPath, args, {
       cwd: dir,

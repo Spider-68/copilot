@@ -101,6 +101,7 @@ export class AsrManager {
       {
         serverPath: server,
         modelPath: this.assets.modelPath(this.cfg.model),
+        backend: this.cfg.backend,
         threads: this.cfg.threads,
         onLog: (line) => {
           if (/error|fail|cuda|gpu/i.test(line)) this.ev.log('asr_log', line)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyVocabulary, diagnoseWhisperFailure, isHallucination, stripTags } from '../src/main/asr/whisper'
+import { applyVocabulary, diagnoseWhisperFailure, isHallucination, stripTags, whisperServerArgs } from '../src/main/asr/whisper'
 
 const VOCAB = ['PostgreSQL', 'FastAPI', 'Kubernetes', 'Docker', 'React', 'TypeScript']
 
@@ -62,5 +62,18 @@ describe('whisper-server crash diagnosis', () => {
   it('returns null for a clean/unknown exit', () => {
     expect(diagnoseWhisperFailure(0, ['server listening on 127.0.0.1'])).toBeNull()
     expect(diagnoseWhisperFailure(null, [])).toBeNull()
+  })
+})
+
+describe('whisper-server backend arguments', () => {
+  const common = { modelPath: 'model.bin', threads: 4 }
+
+  it('selects the default GPU for CUDA without changing CPU arguments', () => {
+    const cpuArgs = whisperServerArgs({ ...common, backend: 'cpu' }, 1234)
+    const cudaArgs = whisperServerArgs({ ...common, backend: 'cuda' }, 1234)
+
+    expect(cpuArgs).not.toContain('-dev')
+    expect(cudaArgs.slice(-2)).toEqual(['-dev', '0'])
+    expect(cudaArgs.slice(0, -2)).toEqual(cpuArgs)
   })
 })
