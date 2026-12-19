@@ -46,6 +46,7 @@ jobs:
             -DWHISPER_BUILD_SERVER=ON \
             -DWHISPER_BUILD_EXAMPLES=ON \
             -DWHISPER_BUILD_TESTS=OFF \
+            -DGGML_NATIVE=OFF \
             -DCMAKE_BUILD_TYPE=Release
           cmake --build /tmp/whisper-build --target whisper-server --parallel 2
           mkdir -p release/cuda-stage

@@ -54,9 +54,14 @@ describe('whisper-server crash diagnosis', () => {
 
   it('spots CUDA, corrupt model, busy port and permission errors', () => {
     expect(diagnoseWhisperFailure(1, ['CUDA error: out of memory'])).toMatch(/CUDA/)
+    expect(diagnoseWhisperFailure(1, ['CUDA driver version is insufficient for CUDA runtime version'])).toMatch(/CUDA/)
     expect(diagnoseWhisperFailure(1, ['failed to load model from file'])).toMatch(/модел/)
     expect(diagnoseWhisperFailure(1, ['error: bind: address already in use'])).toMatch(/порт занят/)
     expect(diagnoseWhisperFailure(1, ['permission denied'])).toMatch(/прав/)
+  })
+
+  it('does not classify normal CUDA or AMX status messages as GPU failures', () => {
+    expect(diagnoseWhisperFailure(1, ['ggml_cuda_init: found 1 CUDA devices', 'AMX is not ready to be used!'])).toBeNull()
   })
 
   it('returns null for a clean/unknown exit', () => {

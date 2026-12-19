@@ -140,9 +140,17 @@ export function diagnoseWhisperFailure(exitCode: number | null, lines: string[])
   const text = lines.join('\n').toLowerCase()
   if (/illegal instruction|invalid opcode|unsupported instruction/.test(text) || exitCode === 132)
     return 'процессор не поддерживает необходимые инструкции — whisper.cpp не может запуститься'
-  if (/cuda|cublas|nvidia|cudart|no cuda-capable|cublaslt/.test(text))
+  const cudaFailure = lines.some((line) => {
+    const lower = line.toLowerCase()
+    return (
+      (/(cuda|cublas|nvidia|cudart)/.test(lower) &&
+        /(error|fail|out of memory|insufficient|unavailable|not found|not ready|unsupported)/.test(lower)) ||
+      /no cuda-capable|cublas[_ ]status/.test(lower)
+    )
+  })
+  if (cudaFailure)
     return 'ошибка CUDA/видеокарты — обновите драйвер NVIDIA или выберите CPU-движок в «Настройки → Распознавание»'
-  if (/failed to load model|invalid model|unknown (model )?architecture|bad magic|wrong magic|ggml_|corrupt/.test(text))
+  if (/failed to load model|invalid model|unknown (model )?architecture|bad magic|wrong magic|ggml.*(?:corrupt|invalid|failed)|corrupt/.test(text))
     return 'файл модели повреждён или несовместим — удалите и скачайте модель заново'
   if (/address already in use|eaddrinuse|bind.*fail/.test(text)) return 'порт занят другим процессом — закройте лишние копии и попробуйте снова'
   if (/permission denied|access denied|отказано в доступе/.test(text))
@@ -216,7 +224,11 @@ export class WhisperSidecar {
   private startupError(base: string): string {
     const hint = diagnoseWhisperFailure(this.exitCode, this.tail)
     const code = this.exitCode != null ? ` (код ${this.exitCode})` : ''
-    const out = this.tail.length ? ` — вывод: ${this.tail.slice(-4).join(' | ')}` : ''
+    const failures = this.tail.filter((line) =>
+      /error|fail|fatal|out of memory|insufficient|no cuda-capable|segmentation fault|illegal instruction/i.test(line)
+    )
+    const output = (failures.length ? failures : this.tail).slice(-4)
+    const out = output.length ? ` — вывод: ${output.join(' | ')}` : ''
     return `${base}${code}${hint ? `. ${hint}` : ''}${out}`
   }
 
