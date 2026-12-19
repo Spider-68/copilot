@@ -49,7 +49,18 @@ jobs:
           ldd /tmp/whisper-build/bin/whisper-server | awk '/=> \// {print $3}' | while read -r lib; do
             if [[ "$lib" == "$cuda_root/"* ]]; then cp -L "$lib" release/cuda-stage/; fi
           done
+          while read -r lib; do
+            if [[ "$lib" == "$cuda_root/"* ]]; then test -f "release/cuda-stage/$(basename "$lib")"; fi
+          done < <(ldd /tmp/whisper-build/bin/whisper-server | awk '/=> \// {print $3}')
           test -x release/cuda-stage/whisper-server
+          runtime_deps="$(LD_LIBRARY_PATH="$PWD/release/cuda-stage" ldd release/cuda-stage/whisper-server)"
+          missing_deps="$(grep 'not found' <<< "$runtime_deps" | grep -vE 'libcuda\.so(\.[0-9]+)?[[:space:]]+=> not found' || true)"
+          if [[ -n "$missing_deps" ]]; then
+            printf '%s\n' "$missing_deps"
+            echo "CUDA sidecar has unresolved runtime dependencies"
+            exit 1
+          fi
+          grep -Eq 'arg == "-dev".*arg == "--device"' /tmp/whisper.cpp/examples/server/server.cpp
           tar -C release/cuda-stage -czf release/whisper-linux-cuda-x64.tar.gz .
           rm -rf release/cuda-stage
       - name: Upload release artifacts

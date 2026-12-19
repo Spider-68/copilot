@@ -126,7 +126,7 @@ export class AsrAssets {
   }
 
   private async cudaBinary(): Promise<{ url: string; sha256: string; sizeMb: number; label: string }> {
-    if (process.arch !== 'x64') throw new Error('CUDA-движок whisper.cpp доступен только для Linux x64')
+    if (process.platform !== 'linux' || process.arch !== 'x64') throw new Error('CUDA-движок whisper.cpp доступен только для Linux x64')
     const version = this.appVersion.replace(/^v/, '')
     const response = await this.fetch(`https://api.github.com/repos/Spider-68/copilot/releases/tags/v${version}`, {
       headers: { Accept: 'application/vnd.github+json' }
