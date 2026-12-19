@@ -4,6 +4,11 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing or new release tag to publish (must match package.json version)
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -72,18 +77,24 @@ jobs:
             release/whisper-linux-cuda-x64.tar.gz
           if-no-files-found: error
       - name: Attach package to release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || inputs.release_tag != ''
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          set -e
+          set -euo pipefail
+          target="${RELEASE_TAG:-$GITHUB_REF_NAME}"
+          version="$(node -p "require('./package.json').version")"
+          if [[ "$target" != "v$version" ]]; then
+            echo "Release tag $target must match package version v$version"
+            exit 1
+          fi
           package=$(ls release/*.pacman | head -1)
           cuda=release/whisper-linux-cuda-x64.tar.gz
           sha=$(sha256sum "$package" | awk '{print $1}')
           cuda_sha=$(sha256sum "$cuda" | awk '{print $1}')
           name=$(basename "$package")
-          ver="${GITHUB_REF_NAME#v}"
           notes="Copilot для Arch Linux.
 
           **Установка:**
@@ -99,9 +110,9 @@ jobs:
 
           **Linux CUDA движок**
           \`whisper-linux-cuda-x64.tar.gz\` SHA-256: \`${cuda_sha}\`"
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release edit "$GITHUB_REF_NAME" --title "Copilot ${GITHUB_REF_NAME}" --notes "$notes"
-            gh release upload "$GITHUB_REF_NAME" "$package" "$cuda" --clobber
+          if gh release view "$target" >/dev/null 2>&1; then
+            gh release edit "$target" --title "Copilot ${target}" --notes "$notes"
+            gh release upload "$target" "$package" "$cuda" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" --title "Copilot ${GITHUB_REF_NAME}" --notes "$notes" "$package" "$cuda"
+            gh release create "$target" --title "Copilot ${target}" --notes "$notes" "$package" "$cuda"
           fi
