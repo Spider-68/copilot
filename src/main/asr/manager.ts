@@ -42,6 +42,7 @@ export class AsrManager {
   private queue: AsrJob[] = []
   private busy = false
   private restarts = 0
+  private restartTimer: ReturnType<typeof setTimeout> | null = null
   private st: AsrStatus
 
   constructor(
@@ -106,14 +107,20 @@ export class AsrManager {
         onLog: (line) => {
           if (/error|fail|cuda|gpu/i.test(line)) this.ev.log('asr_log', line)
         },
-        onExit: (code) => {
+        onExit: (code, signal) => {
           const output = this.sidecar?.recentOutput ?? []
           const hint = diagnoseWhisperFailure(code, output)
-          this.ev.log('asr_exit', { code, hint, output: output.slice(-6) })
+          this.ev.log('asr_exit', { code, signal, hint, output: output.slice(-6) })
           this.sidecar = null
-          this.st = { ...this.st, error: `Распознавание остановилось (код ${code})${hint ? `: ${hint}` : ' — перезапуск'}` }
+          const termination = code !== null ? `код ${code}` : `сигнал ${signal ?? 'неизвестен'}`
+          this.st = { ...this.st, error: `Распознавание остановилось (${termination})${hint ? `: ${hint}` : ' — перезапуск'}` }
           this.refreshStatus()
-          if (this.restarts++ < 3) setTimeout(() => void this.ensure(), 1000)
+          if (this.restarts++ < 3) {
+            this.restartTimer = setTimeout(() => {
+              this.restartTimer = null
+              void this.ensure()
+            }, 1000)
+          }
         }
       },
       this.fetch
@@ -136,6 +143,8 @@ export class AsrManager {
   }
 
   stop(): void {
+    if (this.restartTimer) clearTimeout(this.restartTimer)
+    this.restartTimer = null
     this.sidecar?.stop()
     this.sidecar = null
     this.queue = []

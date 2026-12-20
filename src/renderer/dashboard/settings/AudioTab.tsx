@@ -38,11 +38,11 @@ export function AsrInstaller({ ctx, asr, compact }: { ctx: Ctx; asr: AsrStatus |
   const cur = ctx.settings.asr
   const dl = asr?.download
 
-  const install = async (backend: 'cpu' | 'cuda', model: string) => {
+  const install = async (backend: 'cpu' | 'cuda', model: string, reinstallEngine = false) => {
     setErr(null)
     setBusy(true)
     try {
-      await api.asr.install(backend, model)
+      await api.asr.install(backend, model, reinstallEngine)
     } catch (e) {
       setErr((e as Error).message)
     } finally {
@@ -56,7 +56,8 @@ export function AsrInstaller({ ctx, asr, compact }: { ctx: Ctx; asr: AsrStatus |
         {ASR_OPTIONS.filter((o) => !compact || o.model !== 'small').map((o) => {
           const active = cur.backend === o.backend && cur.model === o.model
           const ready = active && asr?.binary && asr?.modelPresent
-          const disabled = busy || (o.backend === 'cuda' && nvidia === false)
+          const reinstallCuda = !!ready && o.backend === 'cuda'
+          const disabled = busy || (o.backend === 'cuda' && nvidia === false) || (!!ready && !reinstallCuda)
           return (
             <div key={o.model} className={`asr-opt ${active ? 'on' : ''}`}>
               <b>{o.title}</b>
@@ -65,8 +66,12 @@ export function AsrInstaller({ ctx, asr, compact }: { ctx: Ctx; asr: AsrStatus |
                 Загрузка {o.size}
                 {o.backend === 'cuda' && nvidia === false ? ' · NVIDIA не найдена' : ''}
               </span>
-              <button className={`btn sm ${active ? '' : 'primary'}`} disabled={disabled || !!ready} onClick={() => void install(o.backend, o.model)}>
-                {ready ? 'Установлено' : active ? 'Доустановить' : 'Установить и выбрать'}
+              <button
+                className={`btn sm ${active ? '' : 'primary'}`}
+                disabled={disabled}
+                onClick={() => void install(o.backend, o.model, reinstallCuda)}
+              >
+                {reinstallCuda ? 'Переустановить CUDA-движок' : ready ? 'Установлено' : active ? 'Доустановить' : 'Установить и выбрать'}
               </button>
             </div>
           )

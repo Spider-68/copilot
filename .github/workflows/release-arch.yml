@@ -9,6 +9,11 @@ on:
         description: Existing or new release tag to publish (must match package.json version)
         required: false
         type: string
+      build_cuda:
+        description: Rebuild the CUDA engine (disable to reuse the current release asset)
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -32,10 +37,12 @@ jobs:
       - run: npm test
       - run: npm run dist
       - name: Build Linux CUDA whisper engine
+        if: github.event_name != 'workflow_dispatch' || inputs.build_cuda
         uses: Jimver/cuda-toolkit@v0.2.24
         with:
           cuda: '12.4.1'
       - name: Compile CUDA whisper engine
+        if: github.event_name != 'workflow_dispatch' || inputs.build_cuda
         shell: bash
         run: |
           set -euo pipefail
@@ -69,6 +76,20 @@ jobs:
           grep -Eq 'arg == "-dev".*arg == "--device"' /tmp/whisper.cpp/examples/server/server.cpp
           tar -C release/cuda-stage -czf release/whisper-linux-cuda-x64.tar.gz .
           rm -rf release/cuda-stage
+      - name: Reuse existing CUDA engine
+        if: github.event_name == 'workflow_dispatch' && !inputs.build_cuda
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$RELEASE_TAG" ]]; then
+            echo "release_tag is required when reusing an existing CUDA engine"
+            exit 1
+          fi
+          mkdir -p release
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern whisper-linux-cuda-x64.tar.gz --dir release
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:

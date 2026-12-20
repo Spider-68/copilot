@@ -651,12 +651,14 @@ function registerIpc(): void {
   })
 
   handle('km:asr:status', () => asr.status)
-  handle('km:asr:install', async (backend: AsrBackend, model: string) => {
+  handle('km:asr:install', async (backend: AsrBackend, model: string, reinstallEngine = false) => {
     const progress = (p: { name: string; received: number; total: number }) => {
       asr.setDownload(p)
     }
     try {
-      if (!assets.serverPath(backend)) await assets.downloadBinary(backend, progress)
+      if (reinstallEngine && backend !== 'cuda') throw new Error('Переустановить можно только CUDA-движок')
+      if (reinstallEngine) asr.stop()
+      if (reinstallEngine || !assets.serverPath(backend)) await assets.downloadBinary(backend, progress)
       if (!assets.hasModel(model)) await assets.downloadModel(model, progress)
       asr.setDownload(null)
       const prev = structuredClone(s())

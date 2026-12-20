@@ -117,7 +117,7 @@ export interface SidecarOptions {
   modelPath: string
   backend: AsrBackend
   threads: number
-  onExit?: (code: number | null) => void
+  onExit?: (code: number | null, signal: NodeJS.Signals | null) => void
   onLog?: (line: string) => void
 }
 
@@ -163,6 +163,7 @@ export class WhisperSidecar {
   private port = 0
   private stopping = false
   private exitCode: number | null = null
+  private exitSignal: NodeJS.Signals | null = null
   // Last stdout/stderr lines, kept so a startup crash can be explained instead of just "завершился при запуске".
   private tail: string[] = []
 
@@ -183,6 +184,7 @@ export class WhisperSidecar {
     this.port = await freePort()
     this.stopping = false
     this.exitCode = null
+    this.exitSignal = null
     this.tail = []
     const args = whisperServerArgs(this.opts, this.port)
     const dir = dirname(this.opts.serverPath)
@@ -202,10 +204,11 @@ export class WhisperSidecar {
     }
     this.proc.stdout?.on('data', onData)
     this.proc.stderr?.on('data', onData)
-    this.proc.on('exit', (code) => {
+    this.proc.on('exit', (code, signal) => {
       this.exitCode = code
+      this.exitSignal = signal
       this.proc = null
-      if (!this.stopping) this.opts.onExit?.(code)
+      if (!this.stopping) this.opts.onExit?.(code, signal)
     })
     const deadline = Date.now() + 60_000
     while (Date.now() < deadline) {
@@ -223,13 +226,14 @@ export class WhisperSidecar {
 
   private startupError(base: string): string {
     const hint = diagnoseWhisperFailure(this.exitCode, this.tail)
-    const code = this.exitCode != null ? ` (код ${this.exitCode})` : ''
+    const termination =
+      this.exitCode != null ? ` (код ${this.exitCode})` : this.exitSignal ? ` (сигнал ${this.exitSignal})` : ''
     const failures = this.tail.filter((line) =>
       /error|fail|fatal|out of memory|insufficient|no cuda-capable|segmentation fault|illegal instruction/i.test(line)
     )
     const output = (failures.length ? failures : this.tail).slice(-4)
     const out = output.length ? ` — вывод: ${output.join(' | ')}` : ''
-    return `${base}${code}${hint ? `. ${hint}` : ''}${out}`
+    return `${base}${termination}${hint ? `. ${hint}` : ''}${out}`
   }
 
   stop(): void {

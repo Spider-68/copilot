@@ -131,7 +131,8 @@ export const api = {
   },
   asr: {
     status: () => call<AsrStatus>('km:asr:status'),
-    install: (backend: 'cpu' | 'cuda', model: string) => call<boolean>('km:asr:install', backend, model)
+    install: (backend: 'cpu' | 'cuda', model: string, reinstallEngine = false) =>
+      call<boolean>('km:asr:install', backend, model, reinstallEngine)
   },
   installOcr: () => call<void>('km:ocr:install'),
   hasNvidia: () => call<boolean>('km:gpu'),
