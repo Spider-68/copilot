@@ -99,6 +99,10 @@ export const api = {
     expand: (v: boolean) => call<void>('km:overlay:expand', v),
     fit: (h: number) => call<void>('km:overlay:fit', h)
   },
+  shortcuts: {
+    suspend: (suspended: boolean) => call<void>('km:shortcuts:suspend', suspended),
+    conflicts: () => call<string[]>('km:shortcuts:conflicts')
+  },
   copy: (text: string) => call<void>('km:copy', text),
   screen: {
     begin: () => call<void>('km:screen:begin'),

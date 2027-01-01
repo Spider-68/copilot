@@ -54,6 +54,8 @@ import { appIcon } from './util/png'
 import { createDashboard, createOverlay, createPicker, sanitizeBounds } from './desktop'
 
 app.setPath('userData', join(app.getPath('appData'), 'copilot'))
+// Match the installed reverse-DNS .desktop file so xdg-desktop-portal (1.21+) accepts GlobalShortcuts sessions on Wayland.
+if (process.platform === 'linux') app.setDesktopName('app.copilot.desktop')
 // I key the lock by userData, so it has to come after setPath; app.quit() alone would leave this module
 // running, and a second instance would run migrations and mark the live session as interrupted.
 if (!app.requestSingleInstanceLock()) process.exit(0)
@@ -80,6 +82,7 @@ let picker: BrowserWindow | null = null
 let tray: Tray | null = null
 let quitting = false
 const shortcutConflicts: string[] = []
+const registeredShortcuts = new Map<ShortcutAction, string>()
 
 function log(kind: string, data: unknown): void {
   try {
@@ -325,19 +328,52 @@ const SHORTCUT_ACTIONS: Record<ShortcutAction, () => void> = {
     const expanded = !s().overlay.expanded
     settings.patch({ overlay: { expanded } })
     broadcast('km:settings', s())
-    if (expanded && !sessionMgr.snap.answers.deep) sessionMgr.answerNow('deep', 'hotkey')
+    if (expanded && !sessionMgr.snap.answers.deep && sessionMgr.snap.activeQuestion) sessionMgr.answerNow('deep', 'hotkey')
   },
   panic
 }
 
 /** I register OS hotkeys, not a keyboard hook, so nothing can leak if the app crashes (FR-O05). */
 function registerShortcuts(): void {
-  globalShortcut.unregisterAll()
+  const nextEntries = Object.entries(s().shortcuts) as [ShortcutAction, string][]
+  const nextByAction = new Map<ShortcutAction, string>()
+  for (const [action, raw] of nextEntries) {
+    const accel = raw.trim()
+    if (accel) nextByAction.set(action, accel)
+  }
+
+  // Unregister only removed or changed bindings so Wayland GlobalShortcuts portal does not tear down unchanged ones.
+  const keepAccels = new Set<string>()
+  for (const [action, accel] of registeredShortcuts) {
+    if (nextByAction.get(action) === accel) keepAccels.add(accel)
+  }
+  for (const [action, prevAccel] of [...registeredShortcuts]) {
+    if (nextByAction.get(action) === prevAccel) continue
+    registeredShortcuts.delete(action)
+    if (!keepAccels.has(prevAccel)) {
+      try {
+        globalShortcut.unregister(prevAccel)
+      } catch {
+        // Ignore invalid previously stored accelerators
+      }
+    }
+  }
+
   shortcutConflicts.length = 0
-  for (const [action, accel] of Object.entries(s().shortcuts) as [ShortcutAction, string][]) {
+  const claimed = new Map<string, ShortcutAction>()
+  for (const [action, raw] of nextEntries) {
+    const accel = raw.trim()
     if (!accel) continue
+    const dup = claimed.get(accel)
+    if (dup) {
+      shortcutConflicts.push(`${accel} (${action}) дублирует сочетание для ${dup}`)
+      continue
+    }
+    claimed.set(accel, action)
+    if (registeredShortcuts.get(action) === accel && globalShortcut.isRegistered(accel)) continue
     try {
-      if (!globalShortcut.register(accel, SHORTCUT_ACTIONS[action])) shortcutConflicts.push(`${accel} (${action}) занято другой программой`)
+      if (globalShortcut.register(accel, SHORTCUT_ACTIONS[action])) registeredShortcuts.set(action, accel)
+      else shortcutConflicts.push(`${accel} (${action}) занято другой программой`)
     } catch {
       shortcutConflicts.push(`${accel} (${action}) — некорректное сочетание`)
     }
@@ -569,6 +605,11 @@ function registerIpc(): void {
     if (m.state === 'error') log('audio_error', m)
   })
 
+  handle('km:shortcuts:suspend', (suspended: boolean) => {
+    globalShortcut.setSuspended(Boolean(suspended))
+  })
+  handle('km:shortcuts:conflicts', () => [...shortcutConflicts])
+
   handle('km:overlay:toggle', () => toggleOverlay())
   handle('km:overlay:expand', (v: boolean) => {
     settings.patch({ overlay: { expanded: v } })
@@ -784,6 +825,7 @@ app.on('before-quit', (event) => {
   asr?.stop()
   void ocr?.dispose()
   globalShortcut.unregisterAll()
+  registeredShortcuts.clear()
   db.close()
 })
 app.on('window-all-closed', () => {

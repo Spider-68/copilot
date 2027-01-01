@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { eventToAccelerator } from '@shared/shortcuts'
 import type { AppSnapshot, AsrStatus, DiagReport, ShortcutAction } from '@shared/types'
 import { api } from '../../lib/api'
 import { useAsync } from '../../lib/hooks'
@@ -134,35 +135,27 @@ const SHORTCUT_LABEL: Record<ShortcutAction, string> = {
   panic: 'Аварийная остановка всего'
 }
 
-function toAccelerator(e: React.KeyboardEvent): string | null {
-  const mods = [e.ctrlKey && 'Control', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Super'].filter(Boolean) as string[]
-  const k = e.key
-  if (['Control', 'Alt', 'Shift', 'Meta'].includes(k)) return null
-  const map: Record<string, string> = {
-    ' ': 'Space',
-    ArrowUp: 'Up',
-    ArrowDown: 'Down',
-    ArrowLeft: 'Left',
-    ArrowRight: 'Right',
-    Enter: 'Enter',
-    Backspace: 'Backspace',
-    Escape: 'Escape'
-  }
-  const key = map[k] ?? (k.length === 1 ? k.toUpperCase() : k)
-  if (!mods.length && !/^F\d+$/.test(key)) return null
-  return [...mods, key].join('+')
-}
-
 function ShortcutsTab({ ctx }: { ctx: Ctx }) {
   const [rec, setRec] = useState<ShortcutAction | null>(null)
-  const [diag] = useAsync(() => api.diagnostics(), [ctx.settings.shortcuts])
-  const conflicts = diag?.checks.find((c) => c.id === 'shortcuts')
+  const [conflicts] = useAsync(() => api.shortcuts.conflicts(), [ctx.settings.shortcuts])
+  useEffect(() => {
+    if (!rec) return
+    void api.shortcuts.suspend(true)
+    return () => {
+      void api.shortcuts.suspend(false)
+    }
+  }, [rec])
   return (
     <Section title="Глобальные горячие клавиши">
       <div className="small muted">
         Работают из любой программы (IDE, Zoom, OBS) и не перехватывают остальной ввод. Нажмите «Изменить», затем сочетание с Ctrl/Alt/Shift.
+        На Linux Wayland привязки регистрируются через системный портал Desktop Portal (GlobalShortcuts).
       </div>
-      {conflicts && <div className={`banner small ${conflicts.ok ? 'ok' : 'warn'}`}>{conflicts.detail}</div>}
+      {conflicts && (
+        <div className={`banner small ${conflicts.length === 0 ? 'ok' : 'warn'}`}>
+          {conflicts.length ? `Конфликты: ${conflicts.join('; ')}` : 'Все сочетания зарегистрированы, конфликтов нет'}
+        </div>
+      )}
       <div className="col" style={{ gap: 6 }}>
         {(Object.keys(SHORTCUT_LABEL) as ShortcutAction[]).map((a) => (
           <div key={a} className="row">
@@ -177,8 +170,9 @@ function ShortcutsTab({ ctx }: { ctx: Ctx }) {
                 onBlur={() => setRec(null)}
                 onKeyDown={(e) => {
                   e.preventDefault()
-                  if (e.key === 'Escape') return setRec(null)
-                  const acc = toAccelerator(e)
+                  e.stopPropagation()
+                  if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) return setRec(null)
+                  const acc = eventToAccelerator(e)
                   if (acc) {
                     void ctx.patch({ shortcuts: { [a]: acc } })
                     setRec(null)
@@ -188,8 +182,14 @@ function ShortcutsTab({ ctx }: { ctx: Ctx }) {
             ) : (
               <kbd style={{ minWidth: 160, textAlign: 'center' }}>{pretty(ctx.settings.shortcuts[a])}</kbd>
             )}
-            <button className="btn sm" onClick={() => setRec(a)}>
-              Изменить
+            <button
+              className="btn sm"
+              onMouseDown={(e) => {
+                if (rec === a) e.preventDefault()
+              }}
+              onClick={() => setRec(rec === a ? null : a)}
+            >
+              {rec === a ? 'Отмена' : 'Изменить'}
             </button>
           </div>
         ))}
